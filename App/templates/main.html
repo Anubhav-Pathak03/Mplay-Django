@@ -1,0 +1,174 @@
+{% extends "index.html" %}
+{% load static %}
+
+{% block content %}
+ <head>
+  <!-- Bootstrap CSS -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- Bootstrap Icons -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+  <!-- Optional: Custom CSS -->
+  <style>
+    .player-container {
+      background: #181818;
+      color: white;
+    }
+    .playlist {
+      background: #181818;
+      color: white;
+    }
+    .song-img {
+      border-radius: 15px;
+    }
+  </style>
+</head> 
+<div class="container text-center">
+  <div class="row justify-content-center">
+    <!-- Player Section -->
+    <div class="col-md-8">
+      <div class="player-container p-4 rounded shadow" style="background:#181818; color:white;">
+        {% if song.cover_image %}
+            <img src="{{ song.cover_image.url }}" class="song-img mb-3 rounded" alt="{{ song.title }}" style="width:250px;height:250px;object-fit:cover;">
+            {% else %}
+            <img src="/media/covers/default.jpg" class="song-img mb-3 rounded" alt="No Image" style="width:250px;height:250px;object-fit:cover;">
+            {% endif %}
+
+        <h3 class="fw-bold">{{ song.title }}</h3>
+        <p class="text-muted">{{ song.artist|default:"Unknown" }}</p>
+    {% if song.audio_file %}
+    <audio id="audio-player" src="{{ song.audio_file.url }}"></audio>
+    {% else %}
+    <audio id="audio-player" src=""></audio>
+    {% endif %}
+
+
+        <!-- Progress Bar -->
+        <div class="d-flex align-items-center mb-2">
+          <span id="current-time" class="me-2">0:00</span>
+          <div class="progress flex-grow-1" id="progress-bar" style="cursor:pointer;height:8px;background:#333;">
+            <div class="progress-bar bg-success" id="progress" role="progressbar" style="width:0%"></div>
+          </div>
+          <span id="duration" class="ms-2">0:00</span>
+        </div>
+
+        <!-- Controls -->
+        <div class="d-flex justify-content-center align-items-center mt-3 gap-4">
+          <button class="btn btn-outline-light btn-lg" onclick="prevSong()">
+            <i class="bi bi-skip-start-fill"></i>
+          </button>
+          <button class="btn btn-success rounded-circle btn-lg" onclick="togglePlay()" id="play-btn">
+            <i class="bi bi-play-fill fs-2"></i>
+          </button>
+          <button class="btn btn-outline-light btn-lg" onclick="nextSong()">
+            <i class="bi bi-skip-end-fill"></i>
+          </button>
+        </div>
+
+        <!-- Add to Favorites -->
+        <div class="mt-3">
+          <form method="POST" action="{% url 'add_to_favorites' song.id %}">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-success">
+              <i class="bi bi-heart"></i> Add to Favorites
+            </button>
+          </form>
+        </div>
+
+        <audio id="audio-player" src="{{ song.audio_file.url }}"></audio>
+      </div>
+    </div>
+
+    <!-- Playlist Section -->
+    <div class="col-md-4">
+      <div class="playlist p-3 rounded" style="background:#181818; color:white;">
+        <h5 class="text-start mb-3">🎵 Playlist</h5>
+        <div id="playlist-container" style="max-height:400px;overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  let playlist = {{ playlist_json|safe }};
+  let currentIndex = {{ current_index }};
+  const audio = document.getElementById("audio-player");
+  const playBtn = document.getElementById("play-btn");
+  const progress = document.getElementById("progress");
+  const progressBar = document.getElementById("progress-bar");
+  const currentTimeEl = document.getElementById("current-time");
+  const durationEl = document.getElementById("duration");
+
+  // Load playlist
+  function loadPlaylist() {
+    const container = document.getElementById("playlist-container");
+    container.innerHTML = "";
+    playlist.forEach((song, i) => {
+      const div = document.createElement("div");
+      div.className = "playlist-item p-2 rounded mb-2" + (i === currentIndex ? " bg-success text-white" : " bg-dark text-light");
+      div.style.cursor = "pointer";
+      div.innerHTML = `<strong>${song.title}</strong><br><small>${song.artist || "Unknown"}</small>`;
+      div.onclick = () => loadSong(i);
+      container.appendChild(div);
+    });
+  }
+
+  function loadSong(index) {
+    currentIndex = index;
+    const song = playlist[index];
+    audio.src = song.audio;
+    document.querySelector("h3").textContent = song.title;
+    document.querySelector("p").textContent = song.artist || "Unknown";
+    document.querySelector(".song-img").src = song.image || "https://via.placeholder.com/250x250?text=No+Image";
+    playSong();
+    loadPlaylist();
+  }
+
+  function playSong() {
+    audio.play();
+    playBtn.innerHTML = `<i class="bi bi-pause-fill fs-2"></i>`;
+  }
+
+  function pauseSong() {
+    audio.pause();
+    playBtn.innerHTML = `<i class="bi bi-play-fill fs-2"></i>`;
+  }
+
+  function togglePlay() {
+    if (audio.paused) playSong();
+    else pauseSong();
+  }
+
+  function prevSong() {
+    currentIndex = (currentIndex - 1 + playlist.length) % playlist.length;
+    loadSong(currentIndex);
+  }
+
+  function nextSong() {
+    currentIndex = (currentIndex + 1) % playlist.length;
+    loadSong(currentIndex);
+  }
+
+  // Progress bar update
+  audio.addEventListener("timeupdate", () => {
+    const progressPercent = (audio.currentTime / audio.duration) * 100;
+    progress.style.width = progressPercent + "%";
+    currentTimeEl.textContent = formatTime(audio.currentTime);
+    durationEl.textContent = formatTime(audio.duration);
+  });
+
+  progressBar.addEventListener("click", (e) => {
+    const width = progressBar.clientWidth;
+    const clickX = e.offsetX;
+    audio.currentTime = (clickX / width) * audio.duration;
+  });
+
+  function formatTime(time) {
+    if (isNaN(time)) return "0:00";
+    const minutes = Math.floor(time / 60);
+    const seconds = Math.floor(time % 60).toString().padStart(2, "0");
+    return `${minutes}:${seconds}`;
+  }
+
+  loadPlaylist();
+</script>
+{% endblock %}
